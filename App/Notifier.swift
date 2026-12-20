@@ -14,7 +14,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories([
             UNNotificationCategory(identifier: categoryID, actions: [reveal], intentIdentifiers: [], options: [])
         ])
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    /// Asked on the first finished batch rather than at launch, so the prompt has a reason (HIG: ask
+    /// for permission in context). Later calls return the saved answer without prompting.
+    private func withAuthorization(_ body: @escaping () -> Void) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            if granted { body() }
+        }
     }
 
     func post(title: String, body: String, outputs: [URL]) {
@@ -27,7 +34,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             content.userInfo = ["paths": outputs.map(\.path)]
         }
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        withAuthorization { UNUserNotificationCenter.current().add(request) }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,

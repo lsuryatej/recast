@@ -25,6 +25,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// Opening Recast again (Finder, Spotlight, Dock) shows Settings, so the app stays reachable
+    /// even when its menu bar icon is hidden.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Task { @MainActor in SettingsWindowController.shared.show() }
+        return true
+    }
+
+    /// ffmpeg runs as a child process and would outlive the app, so stop every job on the way out.
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { JobQueue.shared.cancelAll() }
+    }
+
+    /// Quitting kills running ffmpeg jobs, so ask first when anything is in flight.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let active = MainActor.assumeIsolated { JobQueue.shared.activeCount }
+        guard active > 0 else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Quit Recast?"
+        alert.informativeText = active == 1
+            ? "1 conversion is still running and will be cancelled."
+            : "\(active) conversions are still running and will be cancelled."
+        alert.addButton(withTitle: "Keep Converting")
+        alert.addButton(withTitle: "Quit")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
     @objc private func handleGetURL(_ event: NSAppleEventDescriptor, withReply reply: NSAppleEventDescriptor) {
         guard let string = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
               let url = URL(string: string) else { return }
@@ -40,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handle(_ urls: [URL], trusted: Bool) {
         for url in urls {
             guard let request = Handoff.parse(url) else { continue }
-            Task { @MainActor in Router.handle(trusted ? request : request.asDialog) }
+            Task { @MainActor in Router.handle(request, trusted: trusted) }
         }
     }
 }
@@ -83,15 +110,6 @@ enum SenderCheck {
     }
 }
 
-extension Handoff.Request {
-    /// The same files, but routed through the dialog so the person confirms.
-    var asDialog: Handoff.Request {
-        switch self {
-        case .convert(_, let urls): return .dialog(urls)
-        case .dialog: return self
-        }
-    }
-}
 
 /// Quick Actions / Services entry: "Convert with Recast". Works even if the Finder extension is off.
 final class ServiceProvider: NSObject {
@@ -109,12 +127,18 @@ final class ServiceProvider: NSObject {
 
 @MainActor
 enum Router {
-    static func handle(_ request: Handoff.Request) {
+    /// An untrusted request never converts by itself: it opens the dialog with its choice preselected.
+    static func handle(_ request: Handoff.Request, trusted: Bool) {
         switch request {
+        case .convert(let choice, let urls) where trusted:
+            Task {
+                // Walking a big folder can take a while; keep it off the main thread.
+                let files = await Task.detached { FileExpander.expand(urls) }.value
+                Prefs.recordRecent(choice, for: files)
+                JobQueue.shared.submit(files: files, choice: choice, options: .fromDefaults())
+            }
         case .convert(let choice, let urls):
-            let files = FileExpander.expand(urls)
-            Prefs.recordRecent(choice, for: files)
-            JobQueue.shared.submit(files: files, choice: choice, options: .fromDefaults())
+            DialogController.shared.show(urls, suggested: choice)
         case .dialog(let urls):
             DialogController.shared.show(urls)
         }

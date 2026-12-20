@@ -19,8 +19,9 @@ final class DialogModel: ObservableObject {
 
     static let dimensionOptions = [0, 4096, 2560, 1920, 1280, 1024]
 
-    init(urls: [URL]) {
-        let expanded = FileExpander.expand(urls)
+    /// `expanded` is the selection with folders already walked (see `DialogController.show`).
+    /// `suggested` is preselected when it applies, ahead of the remembered choice.
+    init(expanded: [URL], suggested: ConvertChoice? = nil) {
         let summary = SelectionPlanner.summarize(expanded)
         self.summary = summary
         self.files = summary.files
@@ -35,7 +36,9 @@ final class DialogModel: ObservableObject {
         hardwareEncoding = defaults.hardwareEncoding
 
         let all = formatChoices + shrinkChoices
-        if let recent = Prefs.recent(for: summary), all.contains(recent) {
+        if let suggested, all.contains(suggested) {
+            choice = suggested
+        } else if let recent = Prefs.recent(for: summary), all.contains(recent) {
             choice = recent
         } else {
             choice = all.first
@@ -43,10 +46,16 @@ final class DialogModel: ObservableObject {
     }
 
     var title: String {
-        files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
+        if files.isEmpty { return unsupportedCount > 0 ? "Nothing to convert" : "Files not found" }
+        return files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
     }
 
     var subtitle: String {
+        if files.isEmpty {
+            return unsupportedCount > 0
+                ? "Recast can't read \(unsupportedCount == 1 ? "this file type" : "these file types")."
+                : "The selected files were moved or deleted."
+        }
         let kinds = summary.kinds.map(\.displayName).joined(separator: " + ")
         let bytes = files.reduce(Int64(0)) { $0 + fileSize($1) }
         var parts = [kinds, ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)]
@@ -61,6 +70,20 @@ final class DialogModel: ObservableObject {
 
     var hasImages: Bool { summary.kinds.contains(.image) }
     var hasVideo: Bool { summary.kinds.contains(.video) }
+
+    /// What the current choice produces, to hide options that can't apply to it.
+    private var outputKinds: Set<MediaKind> {
+        switch choice {
+        case .format(let t)?: return [t.outputKind]
+        case .shrink?: return Set(summary.kinds.filter(\.canShrink))
+        case nil: return []
+        }
+    }
+    /// Location tags only exist in photos and videos.
+    var showsLocationOption: Bool { !outputKinds.isDisjoint(with: [.image, .video]) }
+    /// Hardware encoding only applies to video output.
+    var showsHardwareOption: Bool { hasVideo && outputKinds.contains(.video) }
+    var showsImageSizeOption: Bool { hasImages && outputKinds.contains(.image) || choice == .format(.pdfCombined) }
 
     var options: ConvertOptions {
         var o = ConvertOptions()
@@ -90,8 +113,10 @@ struct ConvertDialog: View {
                 }
             }
 
-            if model.formatChoices.isEmpty && model.shrinkChoices.isEmpty {
-                Text("Nothing in this selection that Recast can convert.")
+            if model.files.isEmpty {
+                EmptyView()
+            } else if model.formatChoices.isEmpty && model.shrinkChoices.isEmpty {
+                Text("These files can't be converted to a common format. Convert them separately.")
                     .foregroundStyle(.secondary)
             } else {
                 Picker("Convert to", selection: $model.choice) {
@@ -112,15 +137,17 @@ struct ConvertDialog: View {
                         Picker("Quality", selection: $model.quality) {
                             ForEach(QualityPreset.allCases) { Text($0.displayName).tag($0) }
                         }
-                        if model.hasImages {
+                        if model.showsImageSizeOption {
                             Picker("Max image size", selection: $model.maxDimension) {
                                 ForEach(DialogModel.dimensionOptions, id: \.self) { d in
                                     Text(d == 0 ? "Original" : "\(d) px").tag(d)
                                 }
                             }
                         }
-                        Toggle("Strip location data", isOn: $model.stripLocation)
-                        if model.hasVideo {
+                        if model.showsLocationOption {
+                            Toggle("Strip location data", isOn: $model.stripLocation)
+                        }
+                        if model.showsHardwareOption {
                             Toggle("Hardware video encoding", isOn: $model.hardwareEncoding)
                         }
                         HStack {
@@ -176,11 +203,22 @@ final class DialogController {
         panel.allowsMultipleSelection = true
         panel.prompt = "Choose"
         NSApp.activate(ignoringOtherApps: true)
-        if panel.runModal() == .OK, !panel.urls.isEmpty { show(panel.urls) }
+        // Not runModal: that would stall the menu bar panel and job progress while it's open.
+        panel.begin { [weak self] response in
+            guard response == .OK, !panel.urls.isEmpty else { return }
+            self?.show(panel.urls)
+        }
     }
 
-    func show(_ urls: [URL]) {
-        let model = DialogModel(urls: urls)
+    func show(_ urls: [URL], suggested: ConvertChoice? = nil) {
+        Task {
+            // Walking a big folder can take a while; keep it off the main thread.
+            let expanded = await Task.detached { FileExpander.expand(urls) }.value
+            present(DialogModel(expanded: expanded, suggested: suggested))
+        }
+    }
+
+    private func present(_ model: DialogModel) {
         let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Recast"
         window.isReleasedWhenClosed = false

@@ -85,7 +85,7 @@ enum TargetFormat: String, CaseIterable, Codable, Identifiable {
         case .avif: return "AVIF"
         case .tiff: return "TIFF"
         case .pdf: return "PDF"
-        case .pdfCombined: return "PDF (combine into one)"
+        case .pdfCombined: return "Combine into One PDF"
         }
     }
 
@@ -162,9 +162,9 @@ enum ShrinkTarget: Int, CaseIterable, Codable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .mb25: return "Shrink under 25 MB (email)"
-        case .mb16: return "Shrink under 16 MB (WhatsApp)"
-        case .mb10: return "Shrink under 10 MB (Discord)"
+        case .mb25: return "Shrink Under 25 MB (Email)"
+        case .mb16: return "Shrink Under 16 MB (WhatsApp)"
+        case .mb10: return "Shrink Under 10 MB (Discord)"
         }
     }
 }

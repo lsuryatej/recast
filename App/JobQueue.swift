@@ -56,6 +56,12 @@ final class JobQueue: ObservableObject {
     private var batches: [UUID: (choice: ConvertChoice, total: Int)] = [:]
 
     var isBusy: Bool { jobs.contains { $0.state == .running || $0.state == .queued } }
+    var activeCount: Int { jobs.filter { !$0.state.isFinished }.count }
+    var failedCount: Int { jobs.filter { if case .failed = $0.state { return true } else { return false } }.count }
+    /// Failures the person hasn't seen in the panel yet. Drives the menu bar icon's warning badge.
+    @Published var hasUnseenFailures = false
+
+    func markSeen() { hasUnseenFailures = false }
     var hasFinished: Bool { jobs.contains { $0.state.isFinished } }
     var ffmpegReady: Bool { if case .ready = ffmpegState { return true } else { return false } }
 
@@ -210,6 +216,7 @@ final class JobQueue: ObservableObject {
             if endState == .done { job.progress = 1 }
             job.state = endState
             guard let self else { return }
+            if case .failed = endState { self.hasUnseenFailures = true }
             self.running -= 1
             self.objectWillChange.send()
             self.checkBatchFinished(job.batchID)

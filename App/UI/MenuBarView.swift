@@ -28,15 +28,16 @@ struct MenuBarView: View {
             }
         }
         .frame(width: 360)
+        .onAppear { queue.markSeen() }
     }
 
     private var header: some View {
         HStack(spacing: 10) {
             Text("Recast").font(.headline)
             Spacer()
-            Button { DialogController.shared.pickAndShow() } label: { Label("Convert Files…", systemImage: "plus") }
+            Button { MenuBarPanel.close(); DialogController.shared.pickAndShow() } label: { Label("Convert Files…", systemImage: "plus") }
                 .help("Convert files…")
-            Button { SettingsWindowController.shared.show() } label: { Label("Settings", systemImage: "gearshape") }
+            Button { MenuBarPanel.close(); SettingsWindowController.shared.show() } label: { Label("Settings", systemImage: "gearshape") }
                 .help("Settings")
             Button { NSApp.terminate(nil) } label: { Label("Quit Recast", systemImage: "power") }
                 .help("Quit Recast")
@@ -59,7 +60,7 @@ struct MenuBarView: View {
                 case .failed(let message):
                     Text("ffmpeg install failed").font(.subheadline.weight(.semibold))
                     Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                    Button("Try again") { queue.installFFmpeg() }
+                    Button("Try Again") { queue.installFFmpeg() }
                 default:
                     Text("ffmpeg not found").font(.subheadline.weight(.semibold))
                     Text("Needed for audio, video, WebP and AVIF. Images and PDFs work without it.")
@@ -74,6 +75,7 @@ struct MenuBarView: View {
     private var emptyState: some View {
         VStack(spacing: 8) {
             Image(systemName: "cursorarrow.click.2").font(.system(size: 26)).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text("Right-click files in Finder → Recast").font(.subheadline)
             Text("or click + to pick files").font(.caption).foregroundStyle(.secondary)
         }
@@ -83,12 +85,13 @@ struct MenuBarView: View {
 
     private var footer: some View {
         HStack {
-            let active = queue.jobs.filter { !$0.state.isFinished }.count
-            Text(active > 0 ? "\(active) in progress" : "All done")
-                .font(.caption).foregroundStyle(.secondary)
+            let active = queue.activeCount
+            let failed = queue.failedCount
+            Text(active > 0 ? "\(active) in progress" : (failed > 0 ? "\(failed) failed" : "Finished"))
+                .font(.caption).foregroundStyle(active == 0 && failed > 0 ? Color.red : .secondary)
             Spacer()
-            if active > 0 { Button("Cancel all") { queue.cancelAll() } }
-            if queue.hasFinished { Button("Clear finished") { queue.clearFinished() } }
+            if active > 0 { Button("Cancel All") { queue.cancelAll() } }
+            if queue.hasFinished { Button("Clear Finished") { queue.clearFinished() } }
         }
         .buttonStyle(.borderless)
         .font(.caption)
@@ -111,6 +114,7 @@ struct JobRow: View {
                 HStack(spacing: 4) {
                     Text(job.title).lineLimit(1).truncationMode(.middle)
                     Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     Text(job.action.displayName).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .font(.callout)
@@ -164,11 +168,39 @@ struct JobRow: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless).foregroundStyle(.secondary).help("Cancel")
         case .done:
-            Button { queue.reveal(job) } label: { Label("Reveal \(job.title) in Finder", systemImage: "magnifyingglass") }
+            Button { MenuBarPanel.close(); queue.reveal(job) } label: {
+                Label("Reveal \(job.outputs.first?.lastPathComponent ?? job.title) in Finder", systemImage: "magnifyingglass")
+            }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless).help("Reveal in Finder")
         default:
             EmptyView()
         }
+    }
+}
+
+/// SwiftUI has no API to close a window-style MenuBarExtra, and leaving it open makes it float over
+/// the window an action just opened. Clicking the status item again closes it and keeps SwiftUI's
+/// own open/closed state in step.
+@MainActor
+enum MenuBarPanel {
+    static func close() {
+        let panelIsOpen = NSApp.windows.contains {
+            $0.isVisible && NSStringFromClass(type(of: $0)).contains("MenuBarExtraWindow")
+        }
+        guard panelIsOpen else { return }
+        for window in NSApp.windows where NSStringFromClass(type(of: window)) == "NSStatusBarWindow" {
+            if let button = statusButton(in: window.contentView) {
+                button.performClick(nil)
+                return
+            }
+        }
+    }
+
+    private static func statusButton(in view: NSView?) -> NSStatusBarButton? {
+        guard let view else { return nil }
+        if let button = view as? NSStatusBarButton { return button }
+        for sub in view.subviews { if let found = statusButton(in: sub) { return found } }
+        return nil
     }
 }

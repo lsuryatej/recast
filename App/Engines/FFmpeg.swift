@@ -150,6 +150,11 @@ final class FFmpeg {
                 throw RecastError.failed("Couldn't download \(tool) (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)).")
             }
 
+            // The build host publishes `<zip>.sha256` next to each versioned download. The redirect
+            // URL has none, so ask for the one next to the URL we were redirected to.
+            status("Checking \(tool)…")
+            try await verifyChecksum(of: zip, downloadedFrom: response.url ?? remote, tool: tool)
+
             status("Unpacking \(tool)…")
             let unpackDir = fm.temporaryDirectory.appendingPathComponent("recast-unpack-\(UUID().uuidString)", isDirectory: true)
             defer { try? fm.removeItem(at: unpackDir) }
@@ -165,6 +170,18 @@ final class FFmpeg {
             try fm.moveItem(at: binary, to: dest)
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dest.path)
             _ = try? await ProcessRunner.run(URL(fileURLWithPath: "/usr/bin/xattr"), ["-d", "com.apple.quarantine", dest.path])
+        }
+    }
+
+    private func verifyChecksum(of file: URL, downloadedFrom url: URL, tool: String) async throws {
+        let checksumURL = url.appendingPathExtension("sha256")
+        let (data, response) = try await URLSession.shared.data(from: checksumURL)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let expected = Checksum.expectedSHA256(fromChecksumFile: data) else {
+            throw RecastError.failed("Couldn't get the checksum for \(tool), so it wasn't installed.")
+        }
+        guard try Checksum.sha256Hex(of: file) == expected else {
+            throw RecastError.failed("\(tool) didn't match its published checksum, so it wasn't installed.")
         }
     }
 }

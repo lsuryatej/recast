@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Builds Recast, installs it to ~/Applications, enables the Finder extension and launches it.
 #
-#   ./build.sh                 ad-hoc signed (runs on this Mac only)
-#   TEAM_ID=ABCDE12345 ./build.sh   signed with your Apple ID team (free Personal Team works)
+#   ./build.sh                      signs with your Apple Development certificate if you have one,
+#                                   otherwise ad-hoc (runs on this Mac only)
+#   TEAM_ID=ABCDE12345 ./build.sh   signs with that team
+#   ADHOC=1 ./build.sh              forces ad-hoc signing
+#
+# A team-signed build keeps the same identity across rebuilds, so macOS stops re-asking for folder
+# access, and the app and Finder extension share settings through an App Group.
 #
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -26,8 +31,18 @@ fi
 say "Generating Xcode project"
 xcodegen generate --quiet
 
-if [[ -n "${TEAM_ID:-}" ]]; then
-  SIGN_ARGS=(CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_IDENTITY="Apple Development" -allowProvisioningUpdates)
+# Find an Apple Development certificate (Xcode → Settings → Accounts creates one for free).
+if [[ -z "${TEAM_ID:-}" && "${ADHOC:-0}" != "1" ]]; then
+  CERT_NAME=$(security find-identity -p codesigning -v 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)
+  if [[ -n "$CERT_NAME" ]]; then
+    TEAM_ID=$(security find-certificate -c "$CERT_NAME" -p 2>/dev/null \
+      | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p')
+  fi
+fi
+
+if [[ -n "${TEAM_ID:-}" && "${ADHOC:-0}" != "1" ]]; then
+  SIGN_ARGS=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$TEAM_ID"
+             RECAST_ENTITLEMENTS_SUFFIX=-team RECAST_APP_GROUP="$TEAM_ID.dev.suryatej.recast")
   say "Signing with team $TEAM_ID"
 else
   SIGN_ARGS=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
@@ -46,6 +61,9 @@ fi
 APP_PATH="build/Build/Products/Release/$APP_NAME.app"
 [[ -d "$APP_PATH" ]] || die "Build succeeded but $APP_PATH is missing."
 
+FIRST_INSTALL=1
+pluginkit -m -i "$EXT_ID" 2>/dev/null | grep -q . && FIRST_INSTALL=0
+
 say "Installing to $DEST_DIR"
 mkdir -p "$DEST_DIR"
 pkill -x "$APP_NAME" 2>/dev/null || true
@@ -59,8 +77,13 @@ pluginkit -a "$DEST_DIR/$APP_NAME.app/Contents/PlugIns/RecastFinder.appex" || tr
 pluginkit -e use -i "$EXT_ID" || true
 /System/Library/CoreServices/pbs -update 2>/dev/null || true
 
-say "Relaunching Finder so the menu shows up"
-killall Finder 2>/dev/null || true
+# The running extension still has the old build loaded. Stopping it is enough: Finder starts the new
+# one the next time it needs the menu. Finder itself only needs a restart on the very first install.
+pkill -x RecastFinder 2>/dev/null || true
+if [[ "$FIRST_INSTALL" == "1" ]]; then
+  say "Relaunching Finder so the menu shows up"
+  killall Finder 2>/dev/null || true
+fi
 
 open "$DEST_DIR/$APP_NAME.app"
 
@@ -71,4 +94,12 @@ else
   echo "    System Settings → General → Login Items & Extensions → Extensions → Recast"
   echo "    (or use Quick Actions → Convert with Recast, which always works)."
   echo "    Still missing? Rebuild signed: TEAM_ID=<your team id> ./build.sh"
+fi
+
+if [[ "${RUN_TESTS:-0}" == "1" ]]; then
+  say "Running unit tests"
+  xcodebuild -project "$APP_NAME.xcodeproj" -scheme "$APP_NAME" -derivedDataPath build \
+    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test >build/test.log 2>&1 \
+    || die "Tests failed. Full log: build/test.log"
+  grep -E "Executed [0-9]+ tests" build/test.log | tail -1
 fi

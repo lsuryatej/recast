@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
@@ -16,6 +16,10 @@ settings:
     ENABLE_HARDENED_RUNTIME: NO
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     SWIFT_STRICT_CONCURRENCY: minimal
+    # build.sh sets these for team-signed builds: "-team" picks the entitlements with the
+    # App Group, and RECAST_APP_GROUP tells the code which group to use. Empty means ad-hoc.
+    RECAST_ENTITLEMENTS_SUFFIX: ""
+    RECAST_APP_GROUP: ""
 
 targets:
   Recast:
@@ -34,6 +38,7 @@ targets:
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: "MIT licensed. Converts files locally."
+        RecastAppGroup: $(RECAST_APP_GROUP)
         CFBundleURLTypes:
           - CFBundleURLName: dev.suryatej.recast
             CFBundleURLSchemes:
@@ -51,6 +56,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.suryatej.recast
         PRODUCT_NAME: Recast
         GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: App/Recast$(RECAST_ENTITLEMENTS_SUFFIX).entitlements
     dependencies:
       - target: RecastFinder
         embed: true
@@ -71,16 +78,24 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.FinderSync
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FinderSync
-    entitlements:
-      path: FinderExtension/RecastFinder.entitlements
-      properties:
-        com.apple.security.app-sandbox: true
-        com.apple.security.files.user-selected.read-only: true
+        RecastAppGroup: $(RECAST_APP_GROUP)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.suryatej.recast.finder
         PRODUCT_NAME: RecastFinder
         GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: FinderExtension/RecastFinder$(RECAST_ENTITLEMENTS_SUFFIX).entitlements
+
+  RecastTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.suryatej.recast.tests
+        GENERATE_INFOPLIST_FILE: YES
 
 schemes:
   Recast:
@@ -88,6 +103,10 @@ schemes:
       targets:
         Recast: all
         RecastFinder: all
+    test:
+      config: Debug
+      targets:
+        - RecastTests
     run:
       config: Debug
     archive:

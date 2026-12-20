@@ -11,7 +11,7 @@ final class FinderSync: FIFinderSync {
         static let recent = 4_000
     }
 
-    private let defaults = UserDefaults.standard
+    private let defaults = SharedDefaults.store
 
     override init() {
         super.init()
@@ -26,17 +26,17 @@ final class FinderSync: FIFinderSync {
 
         let submenu = NSMenu(title: "Recast")
 
-        if selected.contains(where: isFolder) {
-            submenu.addItem(item("Convert folder…", tag: Tag.dialog))
+        if selected.contains(where: FileKind.isPlainFolder) {
+            submenu.addItem(item("Convert Folder…", tag: Tag.dialog))
         } else {
             let summary = SelectionPlanner.summarize(selected)
             guard !summary.files.isEmpty else { return nil }
             let targets = SelectionPlanner.commonTargets(for: summary)
             let canShrink = SelectionPlanner.canShrink(summary)
 
+            // At most three groups (HIG, context menus): the last choice and formats, shrink, More….
             if let recent = recentChoice(for: summary, targets: targets, canShrink: canShrink) {
                 submenu.addItem(item("Again: \(recent.displayName)", tag: Tag.recent))
-                submenu.addItem(.separator())
             }
             for target in targets {
                 guard let index = TargetFormat.allCases.firstIndex(of: target) else { continue }
@@ -107,12 +107,5 @@ final class FinderSync: FIFinderSync {
         case .format(let f): return targets.contains(f) ? recent : nil
         case .shrink: return canShrink ? recent : nil
         }
-    }
-
-    /// Folders, not packages like .app or .photoslibrary.
-    private func isFolder(_ url: URL) -> Bool {
-        let looksLikeDir = url.hasDirectoryPath
-            || ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
-        return looksLikeDir && url.pathExtension.isEmpty
     }
 }

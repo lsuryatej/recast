@@ -2,7 +2,6 @@ build/
 *.xcodeproj/
 App/Info.plist
 FinderExtension/Info.plist
-FinderExtension/*.entitlements
 xcuserdata/
 .DS_Store
 DerivedData/

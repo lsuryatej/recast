@@ -70,13 +70,13 @@ enum Prefs {
     }
 
     static func recent(for summary: SelectionPlanner.Summary) -> ConvertChoice? {
-        guard let token = UserDefaults.standard.string(forKey: SelectionPlanner.recentKey(for: summary)) else { return nil }
+        guard let token = SharedDefaults.store.string(forKey: SelectionPlanner.recentKey(for: summary)) else { return nil }
         return ConvertChoice(token: token)
     }
 
     static func recordRecent(_ choice: ConvertChoice, for files: [URL]) {
         let summary = SelectionPlanner.summarize(files)
         guard !summary.kinds.isEmpty else { return }
-        UserDefaults.standard.set(choice.token, forKey: SelectionPlanner.recentKey(for: summary))
+        SharedDefaults.store.set(choice.token, forKey: SelectionPlanner.recentKey(for: summary))
     }
 }

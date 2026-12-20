@@ -20,7 +20,7 @@ struct SettingsView: View {
                 }
                 Toggle("Move originals to Trash after a verified conversion", isOn: $trashOriginal)
                 Toggle("Strip location data from photos and videos", isOn: $stripLocation)
-                Toggle("Use hardware video encoding (VideoToolbox)", isOn: $hardwareEncoding)
+                Toggle("Use hardware video encoding (faster)", isOn: $hardwareEncoding)
             }
 
             Section("Finder") {
@@ -30,7 +30,7 @@ struct SettingsView: View {
                 Button("Open Extension Settings…") {
                     FIFinderSyncController.showExtensionManagementInterface()
                 }
-                Text("If the Recast menu doesn't appear, turn on Recast under File Providers / Finder extensions, or use Quick Actions → Convert with Recast.")
+                Text("If the Recast menu doesn't appear, turn on Recast in System Settings → General → Login Items & Extensions → Extensions. Quick Actions → Convert with Recast works either way.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -38,7 +38,7 @@ struct SettingsView: View {
                 switch queue.ffmpegState {
                 case .ready(let path):
                     LabeledContent("Found") { Text(path).font(.caption.monospaced()).foregroundStyle(.secondary) }
-                    Button("Check again") { queue.refreshFFmpeg() }
+                    Button("Check Again") { queue.refreshFFmpeg() }
                 case .missing:
                     Text("Not installed. Needed for audio, video, WebP and AVIF.").foregroundStyle(.secondary)
                     Button("Install ffmpeg") { queue.installFFmpeg() }
@@ -49,7 +49,7 @@ struct SettingsView: View {
                     }
                 case .failed(let message):
                     Text(message).foregroundStyle(.red)
-                    Button("Try again") { queue.installFFmpeg() }
+                    Button("Try Again") { queue.installFFmpeg() }
                 }
             }
 

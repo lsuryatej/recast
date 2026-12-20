@@ -9,10 +9,20 @@ struct RecastApp: App {
         MenuBarExtra {
             MenuBarView(queue: queue)
         } label: {
-            Label(queue.isBusy ? "Recast, converting" : "Recast",
-                  systemImage: queue.isBusy ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath")
-                .labelStyle(.iconOnly)
+            Image(systemName: iconName)
+                .accessibilityLabel(accessibilityTitle)
         }
         .menuBarExtraStyle(.window)
+    }
+
+    private var iconName: String {
+        if queue.hasUnseenFailures { return "exclamationmark.arrow.triangle.2.circlepath" }
+        return queue.isBusy ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath"
+    }
+
+    /// The symbol's own label is "Syncing", which is what VoiceOver would say otherwise.
+    private var accessibilityTitle: String {
+        if queue.hasUnseenFailures { return "Recast, a conversion failed" }
+        return queue.isBusy ? "Recast, converting" : "Recast"
     }
 }
