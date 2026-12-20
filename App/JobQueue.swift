@@ -19,6 +19,7 @@ final class Job: ObservableObject, Identifiable {
     @Published var progress: Double = 0
     @Published var state: State
     @Published var outputs: [URL] = []
+    @Published var trash: TrashOutcome = .notRequested
     var task: Task<Void, Never>?
 
     init(batchID: UUID, sources: [URL], action: JobAction, options: ConvertOptions, state: State = .queued) {
@@ -182,12 +183,15 @@ final class JobQueue: ObservableObject {
         job.task = Task { [weak self] in
             var endState: Job.State
             var outputs: [URL] = []
+            var trash: TrashOutcome = .notRequested
             do {
-                outputs = try await Pipeline.run(sources: job.sources, action: job.action, options: job.options) { p in
+                let result = try await Pipeline.run(sources: job.sources, action: job.action, options: job.options) { p in
                     Task { @MainActor in
                         if job.state == .running { job.progress = p }
                     }
                 }
+                outputs = result.outputs
+                trash = result.trash
                 endState = .done
             } catch let error as RecastError {
                 switch error {
@@ -202,6 +206,7 @@ final class JobQueue: ObservableObject {
             }
 
             job.outputs = outputs
+            job.trash = trash
             if endState == .done { job.progress = 1 }
             job.state = endState
             guard let self else { return }
@@ -240,7 +245,7 @@ final class JobQueue: ObservableObject {
             title = batch.choice == .format(.pdfCombined)
                 ? "Combined \(count) images into one PDF"
                 : "\(batch.choice.isShrink ? "Shrunk" : "Converted") \(count) \(fileWord(count)) \(verb)"
-            if done.first?.options.trashOriginal == true { details.append("Originals moved to Trash.") }
+            details += Self.trashDetails(for: done)
         } else if failed.count == 1, case .failed(let message) = failed[0].state {
             title = "Couldn't convert \(failed[0].title)"
             details.append(message)
@@ -254,6 +259,28 @@ final class JobQueue: ObservableObject {
         if !skipped.isEmpty && !done.isEmpty { details.append("\(skipped.count) skipped.") }
 
         Notifier.shared.post(title: title, body: details.joined(separator: " "), outputs: outputs)
+    }
+
+    /// One short sentence per kind of Trash outcome, so a failed or skipped move is never hidden.
+    private static func trashDetails(for jobs: [Job]) -> [String] {
+        let trashed = jobs.filter { $0.trash == .trashed }.count
+        let unverified = jobs.filter { $0.trash == .keptUnverified }.count
+        let failed = jobs.compactMap { job -> String? in
+            if case .failed(let message) = job.trash { return message } else { return nil }
+        }
+        var lines: [String] = []
+        if trashed > 0 {
+            lines.append(trashed == jobs.count ? "Originals moved to Trash." : "\(trashed) originals moved to Trash.")
+        }
+        if unverified > 0 {
+            lines.append("Kept \(unverified) original\(unverified == 1 ? "" : "s"): couldn't check the length.")
+        }
+        if let first = failed.first {
+            lines.append(failed.count == 1
+                ? "Couldn't move the original to Trash: \(first)"
+                : "Couldn't move \(failed.count) originals to Trash.")
+        }
+        return lines
     }
 
     private func trimHistory() {

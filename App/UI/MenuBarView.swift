@@ -34,14 +34,15 @@ struct MenuBarView: View {
         HStack(spacing: 10) {
             Text("Recast").font(.headline)
             Spacer()
-            Button { DialogController.shared.pickAndShow() } label: { Image(systemName: "plus") }
+            Button { DialogController.shared.pickAndShow() } label: { Label("Convert Files…", systemImage: "plus") }
                 .help("Convert files…")
-            Button { SettingsWindowController.shared.show() } label: { Image(systemName: "gearshape") }
+            Button { SettingsWindowController.shared.show() } label: { Label("Settings", systemImage: "gearshape") }
                 .help("Settings")
-            Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
+            Button { NSApp.terminate(nil) } label: { Label("Quit Recast", systemImage: "power") }
                 .help("Quit Recast")
         }
         .buttonStyle(.borderless)
+        .labelStyle(.iconOnly)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
@@ -105,6 +106,7 @@ struct JobRow: View {
             Image(systemName: job.kind?.symbolName ?? "doc")
                 .frame(width: 20)
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
                     Text(job.title).lineLimit(1).truncationMode(.middle)
@@ -145,17 +147,25 @@ struct JobRow: View {
     private var doneText: String {
         guard let out = job.outputs.first else { return "Done" }
         let size = fileSize(out)
-        let name = out.lastPathComponent
-        return size > 0 ? "\(name) · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))" : name
+        var parts = [out.lastPathComponent]
+        if size > 0 { parts.append(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }
+        switch job.trash {
+        case .keptUnverified: parts.append("original kept")
+        case .failed: parts.append("original not trashed")
+        default: break
+        }
+        return parts.joined(separator: " · ")
     }
 
     @ViewBuilder private var trailing: some View {
         switch job.state {
         case .queued, .running:
-            Button { queue.cancel(job) } label: { Image(systemName: "xmark.circle.fill") }
+            Button { queue.cancel(job) } label: { Label("Cancel \(job.title)", systemImage: "xmark.circle.fill") }
+                .labelStyle(.iconOnly)
                 .buttonStyle(.borderless).foregroundStyle(.secondary).help("Cancel")
         case .done:
-            Button { queue.reveal(job) } label: { Image(systemName: "magnifyingglass") }
+            Button { queue.reveal(job) } label: { Label("Reveal \(job.title) in Finder", systemImage: "magnifyingglass") }
+                .labelStyle(.iconOnly)
                 .buttonStyle(.borderless).help("Reveal in Finder")
         default:
             EmptyView()

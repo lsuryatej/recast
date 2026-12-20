@@ -9,7 +9,9 @@ struct RecastApp: App {
         MenuBarExtra {
             MenuBarView(queue: queue)
         } label: {
-            Image(systemName: queue.isBusy ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath")
+            Label(queue.isBusy ? "Recast, converting" : "Recast",
+                  systemImage: queue.isBusy ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath")
+                .labelStyle(.iconOnly)
         }
         .menuBarExtraStyle(.window)
     }

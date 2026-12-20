@@ -72,11 +72,25 @@ enum Verifier {
     }
 }
 
+/// What happened to the originals after a job, when "Move original to Trash" was on.
+enum TrashOutcome: Equatable {
+    case notRequested
+    case trashed
+    /// The output's length couldn't be checked against the original, so the original stays.
+    case keptUnverified
+    case failed(String)
+}
+
 /// Runs one job end to end: convert into a hidden temp file, verify, move into place, then
 /// (only if everything checked out) move the originals to the Trash.
 enum Pipeline {
+    struct Result {
+        var outputs: [URL]
+        var trash: TrashOutcome
+    }
+
     static func run(sources: [URL], action: JobAction, options: ConvertOptions,
-                    progress: @escaping @Sendable (Double) -> Void) async throws -> [URL] {
+                    progress: @escaping @Sendable (Double) -> Void) async throws -> Result {
         guard let first = sources.first else { throw RecastError.skipped("Nothing to convert") }
         let fm = FileManager.default
         let directory = options.outputDirectory ?? first.deletingLastPathComponent()
@@ -84,6 +98,9 @@ enum Pipeline {
         guard let kind = MediaKind.of(first) else { throw RecastError.skipped("Unsupported file type") }
 
         var outputs: [URL] = []
+        // Audio and video outputs only count as verified when their duration matched the
+        // original's. If the original's duration couldn't be read, that check never ran.
+        var lengthVerified = true
 
         switch action {
         case .combinePDF:
@@ -122,6 +139,7 @@ enum Pipeline {
                     break
                 }
                 let checkDuration = target.outputKind == .image && target != .gif ? nil : duration
+                if (kind == .audio || kind == .video) && checkDuration == nil { lengthVerified = false }
                 try await Verifier.verify(temp, kind: target.outputKind, expectedDuration: checkDuration,
                                           isGIF: target == .gif)
                 let destination = OutputNamer.uniqueURL(in: directory, base: base, ext: target.fileExtension)
@@ -184,12 +202,22 @@ enum Pipeline {
         }
         progress(1)
 
+        var trash: TrashOutcome = .notRequested
         if options.trashOriginal {
             let originals = sources.filter { src in !outputs.contains { $0.standardizedFileURL == src.standardizedFileURL } }
-            if !originals.isEmpty {
-                _ = try? await NSWorkspace.shared.recycle(originals)
+            if originals.isEmpty {
+                trash = .notRequested
+            } else if !lengthVerified {
+                trash = .keptUnverified
+            } else {
+                do {
+                    _ = try await NSWorkspace.shared.recycle(originals)
+                    trash = .trashed
+                } catch {
+                    trash = .failed(error.localizedDescription)
+                }
             }
         }
-        return outputs
+        return Result(outputs: outputs, trash: trash)
     }
 }

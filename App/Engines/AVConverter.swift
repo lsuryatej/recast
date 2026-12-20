@@ -80,14 +80,19 @@ enum AVConverter {
     static func shrinkAudio(input: URL, output: URL, target: ShrinkTarget, duration: Double,
                             progress: @escaping @Sendable (Double) -> Void) async throws {
         guard ff.isAvailable else { throw RecastError.ffmpegMissing }
-        let kbps = min(320, Int(Double(target.bytes) * 8 / duration / 1000 * 0.95))
-        guard kbps >= 32 else {
+        let budget = Int(Double(target.bytes) * 8 / duration / 1000 * 0.95)
+        // LAME only encodes standard MP3 bitrates and rounds anything else up (147k becomes 160k),
+        // which can push the file over the limit. Round down to a standard rate instead.
+        guard let kbps = mp3Bitrates.last(where: { $0 <= budget }) else {
             throw RecastError.failed("Too long to fit under \(target.rawValue) MB.")
         }
         let args = ["-i", input.path, "-vn", "-map", "0:a:0", "-map_metadata", "0",
                     "-c:a", "libmp3lame", "-b:a", "\(kbps)k", output.path]
         try await ff.run(args, duration: duration, progress: progress)
     }
+
+    /// MPEG-1 Layer III bitrates (kbps) LAME accepts as-is, ascending.
+    static let mp3Bitrates = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
 
     // MARK: Argument building
 
