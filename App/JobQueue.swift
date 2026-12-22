@@ -241,7 +241,7 @@ final class JobQueue: ObservableObject {
         let verb: String
         switch batch.choice {
         case .format(let t): verb = "to \(t == .pdfCombined ? "one PDF" : t.displayName)"
-        case .shrink(let s): verb = "under \(s.rawValue) MB"
+        case .shrink(let s): verb = "under \(s.label)"
         }
         let fileWord = { (n: Int) in n == 1 ? "file" : "files" }
 

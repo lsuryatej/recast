@@ -37,7 +37,7 @@ enum AVConverter {
             let totalKbps = Double(target.bytes) * 8 / duration / 1000 * factor
             let videoKbps = Int(totalKbps) - audioKbps
             guard videoKbps >= 100 else {
-                throw RecastError.failed("Too long to fit under \(target.rawValue) MB at watchable quality.")
+                throw RecastError.failed("Too long to fit under \(target.label) at watchable quality.")
             }
             // Cap the shorter side so low bitrates don't get spread across too many pixels.
             let side = videoKbps < 600 ? 480 : (videoKbps < 1500 ? 720 : 1080)
@@ -73,7 +73,7 @@ enum AVConverter {
             factor *= Double(target.bytes) / Double(max(size, 1)) * 0.95
             progress(0)
         }
-        throw RecastError.failed("Couldn't get it under \(target.rawValue) MB.")
+        throw RecastError.failed("Couldn't get it under \(target.label).")
     }
 
     /// Re-encodes audio to MP3 at the bitrate that fits the size target.
@@ -84,7 +84,7 @@ enum AVConverter {
         // LAME only encodes standard MP3 bitrates and rounds anything else up (147k becomes 160k),
         // which can push the file over the limit. Round down to a standard rate instead.
         guard let kbps = MP3Bitrate.floor(budget) else {
-            throw RecastError.failed("Too long to fit under \(target.rawValue) MB.")
+            throw RecastError.failed("Too long to fit under \(target.label).")
         }
         let args = ["-i", input.path, "-vn", "-map", "0:a:0", "-map_metadata", "0",
                     "-c:a", "libmp3lame", "-b:a", "\(kbps)k", output.path]

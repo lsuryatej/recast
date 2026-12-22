@@ -6,10 +6,17 @@ final class DialogModel: ObservableObject {
     let files: [URL]
     let unsupportedCount: Int
     let summary: SelectionPlanner.Summary
-    let formatChoices: [ConvertChoice]
-    let shrinkChoices: [ConvertChoice]
+    let formats: [TargetFormat]
+    let canShrink: Bool
 
-    @Published var choice: ConvertChoice? = nil
+    /// What the menu shows. The size lives in its own box, so shrinking is one entry.
+    enum Selection: Hashable {
+        case format(TargetFormat)
+        case shrink
+    }
+
+    @Published var selection: Selection?
+    @Published var shrinkText: String
     @Published var quality: QualityPreset
     @Published var trashOriginal: Bool
     @Published var stripLocation: Bool
@@ -26,8 +33,10 @@ final class DialogModel: ObservableObject {
         self.summary = summary
         self.files = summary.files
         self.unsupportedCount = summary.unsupported.count
-        self.formatChoices = SelectionPlanner.commonTargets(for: summary).map { ConvertChoice.format($0) }
-        self.shrinkChoices = SelectionPlanner.canShrink(summary) ? ShrinkTarget.allCases.map { ConvertChoice.shrink($0) } : []
+        let formats = SelectionPlanner.commonTargets(for: summary)
+        let canShrink = SelectionPlanner.canShrink(summary)
+        self.formats = formats
+        self.canShrink = canShrink
 
         let defaults = ConvertOptions.fromDefaults()
         quality = defaults.quality
@@ -35,14 +44,39 @@ final class DialogModel: ObservableObject {
         stripLocation = defaults.stripLocation
         hardwareEncoding = defaults.hardwareEncoding
 
-        let all = formatChoices + shrinkChoices
-        if let suggested, all.contains(suggested) {
-            choice = suggested
-        } else if let recent = Prefs.recent(for: summary), all.contains(recent) {
-            choice = recent
-        } else {
-            choice = all.first
+        var size = Prefs.lastShrink
+        var picked: Selection?
+        for candidate in [suggested, Prefs.recent(for: summary)].compactMap({ $0 }) where picked == nil {
+            switch candidate {
+            case .format(let f) where formats.contains(f):
+                picked = .format(f)
+            case .shrink(let target) where canShrink:
+                picked = .shrink
+                size = target
+            default:
+                break
+            }
         }
+        selection = picked ?? formats.first.map(Selection.format) ?? (canShrink ? .shrink : nil)
+        shrinkText = size.number
+    }
+
+    /// Nil until something valid is picked, which keeps Convert disabled.
+    var choice: ConvertChoice? {
+        switch selection {
+        case .format(let f)?: return .format(f)
+        case .shrink?: return ShrinkTarget(text: shrinkText).map(ConvertChoice.shrink)
+        case nil: return nil
+        }
+    }
+
+    /// Shown under the size box when the size can't be used as typed.
+    var shrinkProblem: String? {
+        guard selection == .shrink else { return nil }
+        guard let target = ShrinkTarget(text: shrinkText) else { return "Enter a size in MB, like 8 or 2.5." }
+        let sizes = summary.files.filter { MediaKind.of($0)?.canShrink == true }.map(fileSize)
+        guard let largest = sizes.max(), largest > 0, largest <= target.bytes else { return nil }
+        return sizes.count == 1 ? "This file is already under \(target.label)." : "These files are already under \(target.label)."
     }
 
     var title: String {
@@ -73,7 +107,7 @@ final class DialogModel: ObservableObject {
 
     /// What the current choice produces, to hide options that can't apply to it.
     private var outputKinds: Set<MediaKind> {
-        switch choice {
+        switch selection {
         case .format(let t)?: return [t.outputKind]
         case .shrink?: return Set(summary.kinds.filter(\.canShrink))
         case nil: return []
@@ -83,7 +117,7 @@ final class DialogModel: ObservableObject {
     var showsLocationOption: Bool { !outputKinds.isDisjoint(with: [.image, .video]) }
     /// Hardware encoding only applies to video output.
     var showsHardwareOption: Bool { hasVideo && outputKinds.contains(.video) }
-    var showsImageSizeOption: Bool { hasImages && outputKinds.contains(.image) || choice == .format(.pdfCombined) }
+    var showsImageSizeOption: Bool { hasImages && outputKinds.contains(.image) || selection == .format(.pdfCombined) }
 
     var options: ConvertOptions {
         var o = ConvertOptions()
@@ -102,6 +136,7 @@ struct ConvertDialog: View {
     var onCancel: () -> Void
     var onConvert: () -> Void
     @State private var showAdvanced = false
+    @FocusState private var sizeFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -115,22 +150,39 @@ struct ConvertDialog: View {
 
             if model.files.isEmpty {
                 EmptyView()
-            } else if model.formatChoices.isEmpty && model.shrinkChoices.isEmpty {
+            } else if model.selection == nil {
                 Text("These files can't be converted to a common format. Convert them separately.")
                     .foregroundStyle(.secondary)
             } else {
-                Picker("Convert to", selection: $model.choice) {
-                    ForEach(model.formatChoices, id: \.self) { c in
-                        Text(c.displayName).tag(Optional(c))
+                Picker("Convert to", selection: $model.selection) {
+                    ForEach(model.formats, id: \.self) { f in
+                        Text(f.displayName).tag(Optional(DialogModel.Selection.format(f)))
                     }
-                    if !model.shrinkChoices.isEmpty {
-                        Divider()
-                        ForEach(model.shrinkChoices, id: \.self) { c in
-                            Text(c.displayName).tag(Optional(c))
-                        }
+                    if model.canShrink {
+                        if !model.formats.isEmpty { Divider() }
+                        Text("Shrink to Size").tag(Optional(DialogModel.Selection.shrink))
                     }
                 }
                 .pickerStyle(.menu)
+
+                if model.selection == .shrink {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text("Shrink under")
+                            TextField("Size", text: $model.shrinkText)
+                                .textFieldStyle(.roundedBorder)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 72)
+                                .focused($sizeFocused)
+                                .accessibilityLabel("Largest file size in megabytes")
+                            Text("MB")
+                            Spacer()
+                        }
+                        Text(model.shrinkProblem ?? "Each file is made to fit this size.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .onAppear { sizeFocused = true }
+                }
 
                 DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
                     VStack(alignment: .leading, spacing: 10) {
@@ -173,7 +225,7 @@ struct ConvertDialog: View {
                 Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
                 Button("Convert", action: onConvert)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.choice == nil || model.files.isEmpty)
+                    .disabled(model.choice == nil || model.files.isEmpty || model.shrinkProblem != nil)
             }
         }
         .padding(20)

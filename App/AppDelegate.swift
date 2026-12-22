@@ -139,8 +139,8 @@ enum Router {
             }
         case .convert(let choice, let urls):
             DialogController.shared.show(urls, suggested: choice)
-        case .dialog(let urls):
-            DialogController.shared.show(urls)
+        case .dialog(let urls, let shrink):
+            DialogController.shared.show(urls, suggested: shrink ? .shrink(Prefs.lastShrink) : nil)
         }
     }
 }

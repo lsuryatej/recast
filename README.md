@@ -11,7 +11,7 @@ Interview.opus  →  right-click  →  Recast ▸  →  MP3
 - **One menu, not five.** Recast puts a `Recast ▸` item straight into Finder's right-click menu. It only lists formats that make sense for what you selected, with your last choice for that file type at the top (`Again: MP3`).
 - **Batches.** Select 40 HEICs and they all convert at once. A mixed selection gets only the formats every file can reach (video + audio → MP3/M4A/WAV). Several images can also be **combined into one PDF**.
 - **Folders.** Right-click a folder → `Convert folder…` to convert everything inside it.
-- **Shrink to fit.** Under 25 MB (email), 16 MB (WhatsApp) or 10 MB (Discord). Video bitrate is worked out from the duration and retried smaller if it overshoots. Images get the highest JPEG quality that fits.
+- **Shrink to fit.** Pick `Shrink to Size…`, type a limit in MB, done. Recast remembers the last size. Video bitrate is worked out from the duration and retried smaller if it overshoots. Images get the highest JPEG quality that fits.
 - **Fast video.** Uses VideoToolbox, Apple's hardware encoder, and falls back to software if that fails.
 - **Safe "move original to Trash".** The original is only trashed after the output is checked: the file isn't empty, audio/video duration matches, and images and PDFs actually open.
 - **Location stripped by default.** GPS data is removed from photos, and QuickTime location tags from videos (you can turn this off).
