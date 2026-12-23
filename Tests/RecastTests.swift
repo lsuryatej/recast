@@ -53,8 +53,16 @@ final class HandoffTests: XCTestCase {
 
     func testDialogRoundTrip() throws {
         let url = try XCTUnwrap(Handoff.url(for: .dialog([URL(fileURLWithPath: "/tmp/Shoot.v2")])))
-        guard case .dialog(let parsed)? = Handoff.parse(url) else { return XCTFail() }
+        guard case .dialog(let parsed, let shrink)? = Handoff.parse(url) else { return XCTFail() }
         XCTAssertEqual(parsed.map(\.path), ["/tmp/Shoot.v2"])
+        XCTAssertFalse(shrink)
+    }
+
+    func testShrinkDialogRoundTrip() throws {
+        let url = try XCTUnwrap(Handoff.url(for: .dialog([URL(fileURLWithPath: "/tmp/a.mp4")], shrink: true)))
+        guard case .dialog(let parsed, let shrink)? = Handoff.parse(url) else { return XCTFail() }
+        XCTAssertEqual(parsed.map(\.path), ["/tmp/a.mp4"])
+        XCTAssertTrue(shrink)
     }
 
     func testRejectsUnknownHostsAndChoices() {
@@ -64,11 +72,24 @@ final class HandoffTests: XCTestCase {
     }
 
     func testChoiceTokens() {
-        for choice in TargetFormat.allCases.map(ConvertChoice.format) + ShrinkTarget.allCases.map(ConvertChoice.shrink) {
+        for choice in TargetFormat.allCases.map(ConvertChoice.format) + [0.05, 2.5, 8, 10, 1500].compactMap(ShrinkTarget.init(megabytes:)).map(ConvertChoice.shrink) {
             XCTAssertEqual(ConvertChoice(token: choice.token), choice)
         }
-        XCTAssertNil(ConvertChoice(token: "shrink:7"))
+        XCTAssertEqual(ConvertChoice(token: "shrink:16"), .shrink(ShrinkTarget(megabytes: 16)!), "choices saved by 0.2.0 still load")
+        for bad in ["shrink:0", "shrink:-5", "shrink:nan", "shrink:inf", "shrink:", "shrink:abc"] {
+            XCTAssertNil(ConvertChoice(token: bad), bad)
+        }
         XCTAssertNil(ConvertChoice(token: "garbage"))
+    }
+}
+
+final class ShrinkTargetTests: XCTestCase {
+    func testReadsTypedSizes() {
+        XCTAssertEqual(ShrinkTarget(text: " 8 ")?.bytes, 8_000_000)
+        XCTAssertEqual(ShrinkTarget(text: "2,5")?.bytes, 2_500_000)
+        XCTAssertEqual(ShrinkTarget(text: "2.50")?.label, "2.5 MB")
+        XCTAssertEqual(ShrinkTarget(text: "10.0")?.displayName, "Shrink Under 10 MB")
+        for bad in ["", "big", "0", "-1", "0.01", "1e9", "1.2.3"] { XCTAssertNil(ShrinkTarget(text: bad), bad) }
     }
 }
 

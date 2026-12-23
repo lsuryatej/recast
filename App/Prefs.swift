@@ -59,6 +59,7 @@ enum Prefs {
     static let stripLocation = "stripLocation"
     static let hardwareEncoding = "hardwareEncoding"
     static let quality = "quality"
+    static let lastShrinkMB = "lastShrinkMB"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -67,6 +68,11 @@ enum Prefs {
             hardwareEncoding: true,
             quality: QualityPreset.balanced.rawValue
         ])
+    }
+
+    /// The size box starts on the last size used, for any kind of file.
+    static var lastShrink: ShrinkTarget {
+        ShrinkTarget(megabytes: UserDefaults.standard.double(forKey: lastShrinkMB)) ?? .standard
     }
 
     static func recent(for summary: SelectionPlanner.Summary) -> ConvertChoice? {
@@ -78,5 +84,8 @@ enum Prefs {
         let summary = SelectionPlanner.summarize(files)
         guard !summary.kinds.isEmpty else { return }
         SharedDefaults.store.set(choice.token, forKey: SelectionPlanner.recentKey(for: summary))
+        if case .shrink(let target) = choice {
+            UserDefaults.standard.set(target.megabytes, forKey: lastShrinkMB)
+        }
     }
 }

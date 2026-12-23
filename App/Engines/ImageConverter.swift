@@ -95,7 +95,7 @@ enum ImageConverter {
             let ratio = (Double(target.bytes) / Double(bottom.count)).squareRoot() * 0.9
             maxDimension = max(320, Int(Double(max(image.width, image.height)) * ratio))
         }
-        throw RecastError.failed("Couldn't get the image under \(target.rawValue) MB.")
+        throw RecastError.failed("Couldn't get the image under \(target.label).")
     }
 
     // MARK: PDF

@@ -6,7 +6,7 @@ import FinderSync
 final class FinderSync: FIFinderSync {
     private enum Tag {
         static let format = 1_000      // + index in TargetFormat.allCases
-        static let shrink = 2_000      // + megabytes
+        static let shrink = 2_000
         static let dialog = 3_000
         static let recent = 4_000
     }
@@ -44,9 +44,7 @@ final class FinderSync: FIFinderSync {
             }
             if canShrink {
                 if !targets.isEmpty { submenu.addItem(.separator()) }
-                for s in ShrinkTarget.allCases {
-                    submenu.addItem(item(s.displayName, tag: Tag.shrink + s.rawValue))
-                }
+                submenu.addItem(item("Shrink to Size…", tag: Tag.shrink))
             }
             if !submenu.items.isEmpty { submenu.addItem(.separator()) }
             submenu.addItem(item("More…", tag: Tag.dialog))
@@ -69,12 +67,12 @@ final class FinderSync: FIFinderSync {
         let request: Handoff.Request
         if tag == Tag.dialog {
             request = .dialog(selected)
+        } else if tag == Tag.shrink {
+            request = .dialog(selected, shrink: true)
         } else {
             let choice: ConvertChoice?
             if tag == Tag.recent {
                 choice = storedRecent(for: summary)
-            } else if tag >= Tag.shrink {
-                choice = ShrinkTarget(rawValue: tag - Tag.shrink).map { ConvertChoice.shrink($0) }
             } else if tag >= Tag.format, tag - Tag.format < TargetFormat.allCases.count {
                 choice = .format(TargetFormat.allCases[tag - Tag.format])
             } else {

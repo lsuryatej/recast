@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Shrink to any size. Finder's three fixed entries (Email, WhatsApp, Discord) are now one, `Shrink to Size…`, which opens a box for the limit in MB. It starts on the last size you used, and `Again: Shrink Under … MB` repeats it in one click.
+
 ## 0.2.0 (2026-12-20)
 
 ### Safety

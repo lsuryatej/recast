@@ -151,22 +151,35 @@ enum TargetFormat: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-/// Shrink-to-fit size targets in megabytes, with the app each one is meant for.
-enum ShrinkTarget: Int, CaseIterable, Codable, Identifiable {
-    case mb25 = 25
-    case mb16 = 16
-    case mb10 = 10
+/// Shrink-to-fit size limit, in megabytes (1 MB = 1,000,000 bytes, as Finder shows it).
+struct ShrinkTarget: Hashable, Codable {
+    static let allowed: ClosedRange<Double> = 0.05...100_000
+    static let standard = ShrinkTarget(megabytes: 10)!
 
-    var id: Int { rawValue }
-    var bytes: Int64 { Int64(rawValue) * 1_000_000 }
+    let megabytes: Double
 
-    var displayName: String {
-        switch self {
-        case .mb25: return "Shrink Under 25 MB (Email)"
-        case .mb16: return "Shrink Under 16 MB (WhatsApp)"
-        case .mb10: return "Shrink Under 10 MB (Discord)"
-        }
+    /// Rounds to two decimals. Nil when the size is outside `allowed`.
+    init?(megabytes: Double) {
+        let rounded = (megabytes * 100).rounded() / 100
+        guard Self.allowed.contains(rounded) else { return nil }
+        self.megabytes = rounded
     }
+
+    /// Reads what someone typed: "8", "2.5" or "2,5".
+    init?(text: String) {
+        let cleaned = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard let value = Double(cleaned) else { return nil }
+        self.init(megabytes: value)
+    }
+
+    var bytes: Int64 { Int64((megabytes * 1_000_000).rounded()) }
+
+    /// "10" or "2.5", without a trailing ".0".
+    var number: String {
+        megabytes == megabytes.rounded() ? String(Int(megabytes)) : String(megabytes)
+    }
+    var label: String { "\(number) MB" }
+    var displayName: String { "Shrink Under \(label)" }
 }
 
 /// Logic shared by the Finder menu and the dialog for working out what a selection can become.

@@ -16,7 +16,7 @@ enum ConvertChoice: Hashable, Codable {
     var token: String {
         switch self {
         case .format(let f): return "fmt:\(f.rawValue)"
-        case .shrink(let s): return "shrink:\(s.rawValue)"
+        case .shrink(let s): return "shrink:\(s.number)"
         }
     }
 
@@ -28,7 +28,7 @@ enum ConvertChoice: Hashable, Codable {
             guard let f = TargetFormat(rawValue: parts[1]) else { return nil }
             self = .format(f)
         case "shrink":
-            guard let mb = Int(parts[1]), let s = ShrinkTarget(rawValue: mb) else { return nil }
+            guard let s = ShrinkTarget(text: parts[1]) else { return nil }
             self = .shrink(s)
         default:
             return nil
@@ -41,12 +41,14 @@ enum ConvertChoice: Hashable, Codable {
 ///
 ///   recast://convert?choice=fmt:mp3&f=/path/a.opus&f=/path/b.opus
 ///   recast://dialog?f=/path/folder
+///   recast://dialog?mode=shrink&f=/path/a.mp4
 enum Handoff {
     static let scheme = "recast"
 
     enum Request {
         case convert(ConvertChoice, [URL])
-        case dialog([URL])
+        /// `shrink` opens the dialog on the size box instead of a format.
+        case dialog([URL], shrink: Bool = false)
     }
 
     static func url(for request: Request) -> URL? {
@@ -59,8 +61,9 @@ enum Handoff {
             comps.host = "convert"
             items.append(URLQueryItem(name: "choice", value: choice.token))
             files = urls
-        case .dialog(let urls):
+        case .dialog(let urls, let shrink):
             comps.host = "dialog"
+            if shrink { items.append(URLQueryItem(name: "mode", value: "shrink")) }
             files = urls
         }
         items += files.map { URLQueryItem(name: "f", value: $0.path) }
@@ -90,7 +93,7 @@ enum Handoff {
                   let choice = ConvertChoice(token: token) else { return nil }
             return .convert(choice, files)
         case "dialog":
-            return .dialog(files)
+            return .dialog(files, shrink: items.contains { $0.name == "mode" && $0.value == "shrink" })
         default:
             return nil
         }

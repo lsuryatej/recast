@@ -10,7 +10,7 @@ enum JobAction {
     var displayName: String {
         switch self {
         case .convert(let t): return t.displayName
-        case .shrink(let s): return "Under \(s.rawValue) MB"
+        case .shrink(let s): return "Under \(s.label)"
         case .combinePDF: return "Combined PDF"
         }
     }
@@ -129,7 +129,7 @@ enum Pipeline {
         case .shrink(let target):
             let originalSize = fileSize(first)
             if originalSize > 0 && originalSize <= target.bytes {
-                throw RecastError.skipped("Already under \(target.rawValue) MB")
+                throw RecastError.skipped("Already under \(target.label)")
             }
             let ext: String
             switch kind {
@@ -162,9 +162,9 @@ enum Pipeline {
                 let outKind: MediaKind = kind == .image ? .image : (kind == .video ? .video : .audio)
                 try await Verifier.verify(temp, kind: outKind, expectedDuration: duration)
                 guard fileSize(temp) <= target.bytes else {
-                    throw RecastError.verification("still over \(target.rawValue) MB")
+                    throw RecastError.verification("still over \(target.label)")
                 }
-                let destination = OutputNamer.uniqueURL(in: directory, base: "\(base) (under \(target.rawValue) MB)", ext: ext)
+                let destination = OutputNamer.uniqueURL(in: directory, base: "\(base) (under \(target.label))", ext: ext)
                 try fm.moveItem(at: temp, to: destination)
                 outputs = [destination]
             } catch {
